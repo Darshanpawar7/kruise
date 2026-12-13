@@ -18,6 +18,7 @@ jobs:
           go-version: '1.23'
           cache: false
       - run: |
+          set +e
           mkdir -p /tmp/s/bin && cd /tmp/s && go mod init probe
           printf 'package probe\n\nimport (\n\t"testing"\n\n\t. "github.com/onsi/ginkgo/v2"\n)\n\nfunc TestProbe(t *testing.T) { RunSpecs(t, "probe") }\n\nvar _ = Describe("probe", func() {\n\tfor _, n := range []string{"a", "b", "c", "d"} {\n\t\tIt(n, func() {})\n\t}\n})\n' > probe_test.go
           go get github.com/onsi/ginkgo/v2@v2.27.5 && go mod tidy
@@ -29,41 +30,3 @@ jobs:
               grep -v "^$" out.txt | tail -4; echo "exit code $code (124 or 137: still hanging after 120 s)"
             done
           done
-  license:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: 2.6
-      - run: |
-          sed -n '/Install dependencies/,$p' .github/workflows/license.yml
-          gem install license_finder -v 7.2.1
-          license_finder --decisions_file .license/dependency_decisions.yml
-  e2e-sidecar:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: true
-      - uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-      - uses: helm/kind-action@v1.12.0
-        with:
-          node_image: ${{ env.KIND_IMAGE }}
-          cluster_name: ${{ env.KIND_CLUSTER_NAME }}
-          config: ./test/kind-conf-with-vpa.yaml
-          version: ${{ env.KIND_VERSION }}
-      - name: Build image
-        run: |
-          export IMAGE="openkruise/kruise-manager:e2e-${GITHUB_RUN_ID}"
-          docker build --pull --no-cache . -t $IMAGE
-          kind load docker-image --name=${KIND_CLUSTER_NAME} $IMAGE
-      - name: Install Kruise
-        run: IMG=openkruise/kruise-manager:e2e-${GITHUB_RUN_ID} make install-kruise
-      - name: Run E2E Tests
-        run: |
-          export KUBECONFIG=/home/runner/.kube/config
-          tools/hack/run-kruise-e2e-test.sh --focus 'SidecarSet|SidecarTerminator|ContainerPriority|SidecarResourcesPolicy' --print-info
